@@ -22,14 +22,52 @@ jobs:
           flutter-version: '3.27.1'
           channel: stable
 
+      - name: Patch Flutter VS2022 Generator
+        shell: pwsh
+        run: |
+          $flutterCmd = (Get-Command flutter).Source
+          $flutterRoot = Split-Path (Split-Path $flutterCmd -Parent) -Parent
+
+          $sourceDir = Join-Path $flutterRoot "packages/flutter_tools/lib/src/windows"
+
+          Write-Host "Flutter SDK: $flutterRoot"
+
+          $files = Get-ChildItem $sourceDir -Filter "*.dart" -Recurse
+
+          $found = $false
+
+          foreach ($file in $files) {
+            $content = Get-Content $file.FullName -Raw
+
+            if ($content.Contains("Visual Studio 16 2019")) {
+              $content = $content.Replace(
+                "Visual Studio 16 2019",
+                "Visual Studio 17 2022"
+              )
+
+              Set-Content -Path $file.FullName -Value $content -NoNewline
+
+              Write-Host "Patched: $($file.FullName)"
+              $found = $true
+            }
+          }
+
+          if (-not $found) {
+            throw "Could not find the VS2019 generator setting in Flutter SDK."
+          }
+
+          $cacheDir = Join-Path $flutterRoot "bin/cache"
+
+          Remove-Item (Join-Path $cacheDir "flutter_tools.snapshot") -Force -ErrorAction SilentlyContinue
+          Remove-Item (Join-Path $cacheDir "flutter_tools.stamp") -Force -ErrorAction SilentlyContinue
+
+          flutter --version
+
       - name: Install dependencies
         run: flutter pub get
 
-      - name: Force Visual Studio 2022
-        shell: pwsh
-        run: |
-          echo "CMAKE_GENERATOR=Visual Studio 17 2022" >> $env:GITHUB_ENV
-          echo "CMAKE_GENERATOR_PLATFORM=x64" >> $env:GITHUB_ENV
+      - name: Clean Flutter build
+        run: flutter clean
 
       - name: Build Windows
         run: flutter build windows --release
